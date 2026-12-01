@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mobile Web Simulator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/*
+VOICE: precise, quiet, a bench tool for a front-end dev
+IDEA: two phones on a test bench, readouts above each like an instrument
+PICTURE: the device frames themselves, as large as the window allows
+COLOUR and TYPE: aluminium ground, black ink, orange pointer; Geist
+LAYOUT: toolbar band on top, devices side by side, specs + DevTools values below
+*/
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--panel:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#111214,#ececee);--mute:light-dark(#5c6068,#9a9ea6);--line:light-dark(#cfd1d5,#2e3136);--acc:#ff4f00}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Geist,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.bar{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px max(3vw,14px);background:var(--panel);border-bottom:1px solid var(--line)}
+.bar h1{font-size:16px;font-weight:600;margin:0 10px 0 0;white-space:nowrap}
+.url{flex:1 1 320px;display:flex;gap:8px}
+input[type=text]{flex:1;font:16px Geist,system-ui,sans-serif;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);min-height:44px}
+button{font:500 14px Geist,system-ui,sans-serif;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;white-space:nowrap}
+button.go{background:var(--acc);border-color:var(--acc);color:#fff}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.grp{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.grp label{font-size:13px;color:var(--mute)}
+input[type=range]{accent-color:var(--acc);width:110px}
+.bench{display:flex;flex-wrap:wrap;justify-content:center;gap:clamp(24px,5vw,72px);padding:28px max(3vw,14px) 12px}
+.dev{display:flex;flex-direction:column;align-items:center;gap:12px}
+.read{text-align:center}
+.read b{display:block;font-size:17px;font-weight:600}
+.read span{font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
+.read em{font-style:normal;color:var(--acc)}
+.slot{position:relative}
+.frame{position:absolute;top:0;left:0;transform-origin:0 0;transition:transform .25s ease}
+@media (prefers-reduced-motion:reduce){.frame{transition:none}}
+.body{position:relative;box-shadow:0 1px 0 rgba(255,255,255,.25) inset,0 30px 60px -20px rgba(0,0,0,.45),0 0 0 1px rgba(0,0,0,.35)}
+.screen{position:absolute;overflow:hidden;background:#fff;display:flex;flex-direction:column}
+.screen iframe{border:0;width:100%;flex:1;background:#fff;display:block}
+.sb{flex:none;display:flex;align-items:center;justify-content:space-between;font:600 15px -apple-system,system-ui,sans-serif;color:#000;background:#fff}
+.nav{flex:none;background:#f2f2f4;color:#333;display:flex;align-items:center;justify-content:center;font:13px system-ui,sans-serif}
+.pill{background:rgba(255,255,255,.85);border:1px solid #ddd;border-radius:22px;padding:8px 16px;width:86%;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.08)}
+.island{position:absolute;background:#000;border-radius:20px;z-index:3}
+.punch{position:absolute;background:#0a0a0a;border-radius:50%;z-index:3;box-shadow:0 0 0 2px #1a1a1a}
+.home{position:absolute;height:5px;border-radius:3px;background:#111;z-index:3;opacity:.85}
+.btn{position:absolute;border-radius:2px}
+.notes{max-width:1100px;margin:0 auto;padding:16px max(3vw,14px) 48px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+.card h2{font-size:16px;margin:0 0 8px;font-weight:600}
+.card p,.card li{color:var(--mute);font-size:14px;margin:6px 0}
+.card ul{padding-left:18px;margin:6px 0}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td{padding:6px 0;border-top:1px solid var(--line);vertical-align:top}
+td:first-child{color:var(--mute);width:38%;padding-right:8px}
+code{font-size:12px;overflow-wrap:anywhere}
+.cp{min-height:32px;padding:0 10px;font-size:12px;margin-top:8px}
+.hint{font-size:13px;color:var(--mute);text-align:center;padding:0 16px}
+.tour{background:var(--panel);border-bottom:1px solid var(--line);padding:14px max(3vw,14px);display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:14px 24px}
+.tour[hidden]{display:none}
+@media(max-width:820px){.tour{grid-template-columns:minmax(0,1fr)}}
+.tour textarea{width:100%;min-height:92px;font:14px/1.45 ui-monospace,Menlo,Consolas,monospace;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);resize:vertical}
+.tour .lbl{font-size:13px;color:var(--mute);display:block;margin-bottom:4px}
+.row{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-bottom:10px}
+.row label{font-size:13px;color:var(--mute);display:flex;align-items:center;gap:6px}
+input[type=number]{width:64px;font:15px Geist,system-ui,sans-serif;padding:6px 8px;min-height:36px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+input[type=checkbox]{accent-color:var(--acc);width:18px;height:18px}
+button:disabled{opacity:.4;cursor:not-allowed}
+.status{font-size:14px;margin:4px 0 8px;font-variant-numeric:tabular-nums}
+.status b{color:var(--acc);font-weight:600}
+.prog{height:4px;border-radius:2px;background:var(--line);overflow:hidden;margin-bottom:10px}.prog i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+.pages{display:flex;flex-wrap:wrap;gap:6px;max-height:96px;overflow:auto}
+.pages button{min-height:30px;padding:0 10px;font-size:12px;border-radius:16px;max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.pages button.done{color:var(--mute)}
+.pages button.cur{background:var(--acc);border-color:var(--acc);color:#fff}
+.mode{font-size:12px;color:var(--mute)}
+.mode.ok{color:#1a8f4c}.mode.warn{color:#c25400}
+details{font-size:13px;color:var(--mute)}
+details summary{cursor:pointer;color:var(--ink);min-height:32px;display:flex;align-items:center}
+details pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;white-space:pre-wrap;font-size:12px;color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="bar">
+  <h1>Mobile Web Simulator</h1>
+  <form class="url" id="f">
+    <input type="text" id="u" placeholder="http://localhost:3000 or https://example.com" aria-label="URL to load" autocomplete="off">
+    <button class="go" type="submit">Load</button>
+    <button type="button" id="rl" title="Reload both">Reload</button>
+  </form>
+  <div class="grp">
+    <button type="button" id="rot" aria-pressed="false">Landscape</button>
+    <button type="button" id="chr" aria-pressed="true" title="Show approximate browser UI (status bar, address bar)">Browser UI</button>
+  </div>
+  <div class="grp">
+    <label for="z">Scale</label>
+    <input type="range" id="z" min="40" max="100" value="100">
+    <button type="button" id="fit" aria-pressed="true">Fit</button>
+  </div>
+  <button type="button" id="tourBtn" aria-pressed="true" aria-controls="tour">Auto tour</button>
+</div>
+
+<section class="tour" id="tour" aria-label="Auto tour">
+  <div>
+    <label class="lbl" for="list">Pages to visit, one per line: paths or full URLs. Leave empty to find pages automatically from the start URL.</label>
+    <textarea id="list" spellcheck="false" placeholder="/&#10;/about&#10;/pricing&#10;/contact"></textarea>
+    <div class="row" style="margin-top:10px">
+      <label><input type="checkbox" id="disc" checked> Find more pages from links</label>
+      <label>Max pages <input type="number" id="max" min="1" max="200" value="15"></label>
+    </div>
+    <details>
+      <summary>Scrolling a site on a different address? Add this helper (dev only)</summary>
+      <p>Browsers block scrolling another origin's page. If the site isn't served from the same place as this file, paste this snippet just before &lt;/body&gt; in your site while developing. It only answers messages from this simulator, so remove it before shipping.</p>
+      <pre id="snip"></pre>
+      <button type="button" class="cp" id="copySnip">Copy snippet</button>
+    </details>
+  </div>
+  <div>
+    <div class="row">
+      <label>Scroll speed <input type="range" id="spd" min="100" max="2000" step="50" value="500"> <span id="spdV">500 px/s</span></label>
+      <label>Pause per page <input type="number" id="hold" min="0" max="30" step="0.5" value="1.5"> s</label>
+    </div>
+    <div class="row">
+      <button type="button" class="go" id="start">Start tour</button>
+      <button type="button" id="pause" disabled>Pause</button>
+      <button type="button" id="skip" disabled>Next page</button>
+      <button type="button" id="stop" disabled>Stop</button>
+    </div>
+    <div class="status" id="status">Enter a start URL in the bar above, then press Start tour.</div>
+    <div class="prog"><i id="bar"></i></div>
+    <div class="row" style="margin-bottom:6px"><span class="mode" id="m-ip">iPhone: waiting</span><span class="mode" id="m-sg">Galaxy: waiting</span></div>
+    <div class="pages" id="pages"></div>
+  </div>
+</section>
+
+<div class="bench" id="bench"></div>
+<p class="hint" id="hint">Showing a built-in test page. Enter a URL above to load your site into both phones.</p>
+
+<div class="notes">
+  <div class="card">
+    <h2>What this matches</h2>
+    <ul>
+      <li>Exact CSS viewport sizes, so your media queries and breakpoints behave as on the real phones.</li>
+      <li>Portrait and landscape, rounded screen corners, Dynamic Island and punch-hole positions.</li>
+      <li>Approximate space taken by the status bar and the browser address bar (toggle "Browser UI").</li>
+    </ul>
+    <h2 style="margin-top:14px">What it can't match</h2>
+    <ul>
+      <li>Rendering engine: this runs in your desktop browser, not iOS Safari (WebKit).</li>
+      <li>Device pixel ratio, user-agent string, touch input and phone performance.</li>
+      <li>Sites that block framing (X-Frame-Options / CSP) show blank. Your own localhost dev server works.</li>
+    </ul>
+    <h2 style="margin-top:14px">Auto tour: getting scrolling to work</h2>
+    <ul>
+      <li><b>Easiest:</b> copy this file into your project's public folder and open it from your dev server (e.g. localhost:3000/mobile-simulator.html). Same origin means full scrolling and link discovery, with no setup.</li>
+      <li><b>Different address:</b> add the helper snippet from the Auto tour panel to your site while developing.</li>
+      <li><b>Any other site:</b> pages still open one by one and hold for a few seconds, but browsers don't allow scrolling them from outside.</li>
+    </ul>
+  </div>
+  <div class="card" id="dt"></div>
+</div>
+
+<script>
+{
+const DEV=[
+ {id:'ip',name:'iPhone 18 Pro',os:'iOS 26 · Safari',w:402,h:874,dpr:3,px:'1206 × 2622',bez:13,rad:62,srad:55,col:'#3a3b3f',btnCol:'#2c2d30',
+  top:62,bot:84,ua:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1'},
+ {id:'sg',name:'Galaxy S26+',os:'Android 16 · Chrome',w:384,h:832,dpr:2.8125,px:'1080 × 2340 (default FHD+)',bez:9,rad:44,srad:36,col:'#1f2024',btnCol:'#2a2b2f',
+  top:88,bot:20,ua:'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36'}
+];
+const demo=n=>`<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><style>body{margin:0;font:16px/1.5 system-ui,sans-serif;padding:20px;background:linear-gradient(#fff,#f3f3f5);min-height:100vh;box-sizing:border-box}h1{font-size:24px;margin:0 0 6px}.v{font-size:44px;font-weight:700;color:#ff4f00;font-variant-numeric:tabular-nums}.bp{display:inline-block;padding:4px 10px;border-radius:20px;background:#111;color:#fff;font-size:13px}p{color:#555}</style><h1>${n}</h1><div class=v id=v></div><p>Live layout viewport (window.innerWidth × innerHeight)</p><span class=bp id=b></span><p>Rotate or toggle Browser UI and watch these update. Load your own URL in the bar above.</p><script>function u(){v.textContent=innerWidth+' × '+innerHeight;b.textContent=innerWidth<=480?'Breakpoint: phone (≤480px)':innerWidth<=768?'Breakpoint: tablet':'Breakpoint: desktop'}u();addEventListener('resize',u)<\/script>`;
+
+const $=s=>document.querySelector(s);
+const bench=$('#bench');
+let land=false,chrome=true,fit=true,url='';
+try{url=localStorage.getItem('msim-url')||''}catch(e){}
+$('#u').value=url;
+
+bench.innerHTML=DEV.map(d=>`<div class="dev"><div class="read"><b>${d.name}</b><span id="r-${d.id}"></span></div><div class="slot" id="s-${d.id}"><div class="frame" id="fr-${d.id}"></div></div></div>`).join('');
+
+function build(d){
+  const W=land?d.h:d.w,H=land?d.w:d.h,b=d.bez,OW=W+b*2,OH=H+b*2;
+  const showUI=chrome&&!land;
+  const t=showUI?d.top:0,bt=showUI?d.bot:0;
+  const fr=$('#fr-'+d.id);
+  const ip=d.id==='ip';
+  let cut='';
+  if(ip){cut=land?`<div class="island" style="left:${b+11}px;top:${b+H/2-63}px;width:37px;height:126px"></div>`:`<div class="island" style="left:${b+W/2-63}px;top:${b+11}px;width:126px;height:37px"></div>`}
+  else{cut=land?`<div class="punch" style="left:${b+12}px;top:${b+H/2-6}px;width:12px;height:12px"></div>`:`<div class="punch" style="left:${b+W/2-6}px;top:${b+12}px;width:12px;height:12px"></div>`}
+  const home=ip?(land?`<div class="home" style="left:${b+W/2-90}px;top:${b+H-13}px;width:180px"></div>`:`<div class="home" style="left:${b+W/2-70}px;top:${b+H-13}px;width:140px"></div>`):'';
+  // side buttons
+  const btns=land?'':(ip?[[-3,180,50],[-3,240,50],[-3,120,28],[OW-1,210,92],[OW-1,370,60]]:[[OW-1,190,70],[OW-1,285,44]]).map(([x,y,h])=>`<div class="btn" style="left:${x}px;top:${y}px;width:4px;height:${h}px;background:${d.btnCol}"></div>`).join('');
+  let sb='',nav='';
+  if(showUI){
+    if(ip){
+      sb=`<div class="sb" style="height:${t}px;padding:14px 30px 0 44px"><span>9:41</span><span style="font-size:13px">▂▄▆ 5G ▮</span></div>`;
+      nav=`<div class="nav" style="height:${bt}px;padding-bottom:28px;background:#fff"><div class="pill" data-addr></div></div>`;
+    }else{
+      sb=`<div style="flex:none;height:${t}px;background:#fff;display:flex;flex-direction:column"><div class="sb" style="height:32px;padding:0 18px;font:500 13px system-ui,sans-serif"><span>9:41</span><span>5G ▮</span></div><div style="flex:1;display:flex;align-items:center;padding:0 12px;gap:10px"><div class="pill" data-addr style="width:auto;flex:1;text-align:left;background:#eef0f3;border:0;box-shadow:none"></div><span style="font:16px system-ui;color:#444">⋮</span></div></div>`;
+      nav=`<div class="nav" style="height:${bt}px;background:#fff"><div style="width:110px;height:4px;border-radius:2px;background:#333"></div></div>`;
+    }
+  }
+  fr.innerHTML=`<div class="body" style="width:${OW}px;height:${OH}px;border-radius:${d.rad}px;background:${d.col}">${btns}
+    <div class="screen" style="left:${b}px;top:${b}px;width:${W}px;height:${H}px;border-radius:${d.srad}px">${sb}<iframe title="${d.name} viewport" id="if-${d.id}"></iframe>${nav}</div>${cut}${home}</div>`;
+  const f=$('#if-'+d.id);
+  if(url){f.src=url}else{f.srcdoc=demo(d.name)}
+  fr.querySelectorAll('[data-addr]').forEach(a=>a.textContent=url?url.replace(/^https?:\/\//,''):'demo page');
+  const vh=H-t-bt;
+  $('#r-'+d.id).innerHTML=`${d.os} · viewport <em>${W} × ${H}</em>${showUI?` · visible ≈ ${W} × ${vh}`:''} · DPR ${d.dpr}`;
+  d._ow=OW;d._oh=OH;
+}
+function scale(){
+  const tp=$('#tour');
+  const avail=window.innerHeight-$('.bar').offsetHeight-(tp&&!tp.hidden?tp.offsetHeight:0)-110;
+  const s=fit?Math.min(1,Math.max(.35,avail/Math.max(...DEV.map(d=>d._oh)))):$('#z').value/100;
+  if(fit)$('#z').value=Math.round(s*100);
+  DEV.forEach(d=>{const fr=$('#fr-'+d.id),sl=$('#s-'+d.id);fr.style.transform=`scale(${s})`;sl.style.width=d._ow*s+'px';sl.style.height=d._oh*s+'px'});
+}
+function render(){DEV.forEach(build);scale();$('#hint').style.display=url?'none':'block'}
+
+function norm(v){v=v.trim();if(!v)return'';if(!/^[a-z]+:\/\//i.test(v))v=(/^(localhost|127\.|192\.168\.|10\.)/.test(v)?'http://':'https://')+v;return v}
+$('#f').addEventListener('submit',e=>{e.preventDefault();url=norm($('#u').value);$('#u').value=url;try{localStorage.setItem('msim-url',url)}catch(e){}render()});
+$('#rl').addEventListener('click',()=>DEV.forEach(d=>{const f=$('#if-'+d.id);if(url)f.src=url;else f.srcdoc=demo(d.name)}));
+$('#rot').addEventListener('click',e=>{land=!land;e.currentTarget.setAttribute('aria-pressed',land);render()});
+$('#chr').addEventListener('click',e=>{chrome=!chrome;e.currentTarget.setAttribute('aria-pressed',chrome);render()});
+$('#fit').addEventListener('click',e=>{fit=!fit;e.currentTarget.setAttribute('aria-pressed',fit);scale()});
+$('#z').addEventListener('input',()=>{fit=false;$('#fit').setAttribute('aria-pressed','false');scale()});
+const ro=new ResizeObserver(()=>{if(fit)scale()});ro.observe(document.body);
+
+// DevTools custom device card
+$('#dt').innerHTML=`<h2>Add these to Chrome DevTools</h2><p>For real DPR and user-agent emulation: DevTools → Settings → Devices → Add custom device.</p>`+
+ DEV.map(d=>`<table><tr><td>Name</td><td>${d.name}</td></tr><tr><td>Width × height</td><td>${d.w} × ${d.h}</td></tr><tr><td>Device pixel ratio</td><td>${d.dpr}</td></tr><tr><td>Physical pixels</td><td>${d.px}</td></tr><tr><td>User agent</td><td><code>${d.ua}</code><br><button class="cp" data-ua="${d.id}">Copy UA</button></td></tr></table>`).join('<div style="height:12px"></div>');
+$('#dt').addEventListener('click',e=>{const b=e.target.closest('[data-ua]');if(!b)return;const d=DEV.find(x=>x.id===b.dataset.ua);navigator.clipboard.writeText(d.ua).then(()=>{b.textContent='Copied';setTimeout(()=>b.textContent='Copy UA',1400)}).catch(()=>{b.textContent='Copy failed'})});
+
+render();
+
+/* ---------- Auto tour ---------- */
+const SNIP=`<script>/* mobile-simulator helper: dev only, remove before shipping */
+addEventListener('message',function(e){var m=e.data;if(!m||!m.msim)return;
+var s=document.scrollingElement||document.documentElement;
+if(m.msim==='scrollTo')s.scrollTop=m.y;
+e.source.postMessage({msim:'state',id:m.id,y:s.scrollTop,h:s.scrollHeight,vh:innerHeight,
+links:m.msim==='ping'?Array.prototype.map.call(document.links,function(a){return a.href}):null},'*');});
+<\/script>`;
+$('#snip').textContent=SNIP;
+$('#copySnip').addEventListener('click',e=>{const b=e.currentTarget;navigator.clipboard.writeText(SNIP).then(()=>{b.textContent='Copied';setTimeout(()=>b.textContent='Copy snippet',1400)}).catch(()=>b.textContent='Copy failed')});
+$('#tourBtn').addEventListener('click',e=>{const on=e.currentTarget.getAttribute('aria-pressed')!=='true';e.currentTarget.setAttribute('aria-pressed',on);$('#tour').hidden=!on;if(fit)scale()});
+$('#spd').addEventListener('input',()=>$('#spdV').textContent=$('#spd').value+' px/s');
+try{$('#list').value=localStorage.getItem('msim-list')||''}catch(e){}
+
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+let T=null; // current tour state
+let msgId=0;const pending=new Map();
+addEventListener('message',e=>{const m=e.data;if(m&&m.msim==='state'&&pending.has(m.id)){pending.get(m.id)(m);pending.delete(m.id)}});
+function ask(f,msg,ms=700){return new Promise(res=>{const id=++msgId;pending.set(id,res);try{f.contentWindow.postMessage({...msg,id},'*')}catch(e){}setTimeout(()=>{if(pending.has(id)){pending.delete(id);res(null)}},ms)})}
+
+// Adapter: direct (same origin), helper (postMessage) or none
+async function adapter(f){
+  try{const d=f.contentDocument;if(d&&d.documentElement&&d.URL!=='about:blank'){
+    const st=()=>{const d=f.contentDocument,s=d.scrollingElement||d.documentElement;return{y:s.scrollTop,h:s.scrollHeight,vh:f.contentWindow.innerHeight,links:[...d.links].map(a=>a.href)}};
+    return{mode:'direct',state:async()=>st(),scrollTo:async y=>{const d=f.contentDocument;(d.scrollingElement||d.documentElement).scrollTop=y;return st()}};
+  }}catch(e){}
+  const r=await ask(f,{msim:'ping'});
+  if(r)return{mode:'helper',first:r,state:async()=>await ask(f,{msim:'get'})||r,scrollTo:async y=>await ask(f,{msim:'scrollTo',y})};
+  return{mode:'none'};
+}
+const MODE_TXT={direct:['Scrolling: direct','ok'],helper:['Scrolling: via helper','ok'],none:['No scroll access: showing page only','warn']};
+function showMode(id,mode){const el=$('#m-'+id),n=id==='ip'?'iPhone':'Galaxy',[t,c]=MODE_TXT[mode];el.textContent=n+': '+t;el.className='mode '+c}
+
+function loadFrame(f,u){return new Promise(res=>{let done=false;const fin=()=>{if(done)return;done=true;f.removeEventListener('load',fin);res()};f.addEventListener('load',fin);f.removeAttribute('srcdoc');f.src=u;setTimeout(fin,15000)})}
+
+async function gate(){while(T&&T.paused&&!T.stop&&!T.skip)await wait(100)}
+const halted=()=>!T||T.stop||T.skip;
+
+async function scrollDown(ad){
+  if(ad.mode==='none'){const end=performance.now()+4000;while(performance.now()<end&&!halted()){await gate();await wait(100)}return}
+  let st=await ad.state();if(!st)return;
+  let target=st.y,last=performance.now(),stuck=0;
+  while(!halted()){
+    await wait(33);
+    if(T.paused){await gate();last=performance.now();continue}
+    const now=performance.now();target+=(+$('#spd').value)*(now-last)/1000;last=now;
+    const max=Math.max(0,st.h-st.vh);if(target>max)target=max;
+    const prev=st.y;const ns=await ad.scrollTo(Math.round(target));if(!ns)break;st=ns;
+    if(st.y>=Math.max(0,st.h-st.vh)-1){await wait(300);const again=await ad.state();if(!again||again.h-again.vh<=st.y+1)break;st=again;continue} // lazy-load check
+    if(st.y<=prev){if(++stuck>45)break}else stuck=0;
+  }
+}
+
+const SKIP_EXT=/\.(pdf|zip|jpe?g|png|gif|webp|svg|mp4|mp3|webm|docx?|xlsx?|pptx?|csv|json|xml|txt)$/i;
+function keyOf(u){try{const x=new URL(u);x.hash='';return x.origin+x.pathname.replace(/\/$/,'')+x.search}catch(e){return u}}
+function addLinks(links){
+  if(!$('#disc').checked||!links)return;
+  for(const h of links){
+    let x;try{x=new URL(h,T.origin)}catch(e){continue}
+    if(x.origin!==T.origin||!/^https?:$/.test(x.protocol)||SKIP_EXT.test(x.pathname))continue;
+    x.hash='';const k=keyOf(x.href);
+    if(T.seen.has(k)||T.queue.length>=T.max)continue;
+    T.seen.add(k);T.queue.push(x.href);
+  }
+}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function short(u){try{const x=new URL(u);return(x.pathname+x.search)||'/'}catch(e){return u}}
+function drawPages(){
+  $('#pages').innerHTML=T.queue.map((u,i)=>`<button type="button" data-i="${i}" class="${i===T.i?'cur':i<T.i?'done':''}" title="${esc(u)}">${esc(short(u))}</button>`).join('');
+  $('#bar').style.width=(T.queue.length?((T.i+1)/T.queue.length*100):0)+'%';
+}
+$('#pages').addEventListener('click',e=>{const b=e.target.closest('[data-i]');if(!b||!T)return;T.jump=+b.dataset.i;T.skip=true;T.paused=false;setBtns()});
+
+function setBtns(){
+  const on=!!T;
+  $('#start').disabled=on;$('#pause').disabled=!on;$('#skip').disabled=!on;$('#stop').disabled=!on;
+  $('#pause').textContent=on&&T.paused?'Resume':'Pause';
+  $('#rot').disabled=on;$('#chr').disabled=on;$('#f').querySelector('.go').disabled=on;
+}
+function status(html){$('#status').innerHTML=html}
+
+$('#start').addEventListener('click',async()=>{
+  let start=norm($('#u').value);
+  const lines=$('#list').value.split('\n').map(s=>s.trim()).filter(Boolean);
+  try{localStorage.setItem('msim-list',$('#list').value)}catch(e){}
+  if(!start&&lines[0]&&/^https?:\/\//i.test(lines[0]))start=lines[0];
+  if(!start){status('Enter a start URL in the bar above first.');$('#u').focus();return}
+  $('#u').value=start;
+  let origin;try{origin=new URL(start).origin}catch(e){status('That start URL doesn’t look valid.');return}
+  T={origin,queue:[],seen:new Set(),i:0,max:Math.max(1,+$('#max').value||15),paused:false,stop:false,skip:false,jump:null};
+  const seed=lines.length?lines:[start];
+  for(const l of seed){let x;try{x=new URL(norm(l.startsWith('/')?origin+l:l),origin)}catch(e){continue}const k=keyOf(x.href);if(!T.seen.has(k)){T.seen.add(k);T.queue.push(x.href)}}
+  setBtns();
+  while(T&&!T.stop&&T.i<T.queue.length){
+    const u=T.queue[T.i];T.skip=false;drawPages();
+    url=u;document.querySelectorAll('[data-addr]').forEach(a=>a.textContent=u.replace(/^https?:\/\//,''));
+    status(`Page <b>${T.i+1}</b> of ${T.queue.length}${$('#disc').checked&&T.queue.length<T.max?'+':''} · loading ${esc(short(u))}`);
+    const frames=DEV.map(d=>$('#if-'+d.id));
+    await Promise.all(frames.map(f=>loadFrame(f,u)));
+    if(!T||T.stop)break;
+    await wait(700);
+    const ads=await Promise.all(frames.map(adapter));
+    ads.forEach((a,k)=>showMode(DEV[k].id,a.mode));
+    for(const a of ads){if(a.mode==='direct'){addLinks((await a.state()).links);break}if(a.mode==='helper'){addLinks(a.first.links);break}}
+    drawPages();
+    if(!T.skip){
+      status(`Page <b>${T.i+1}</b> of ${T.queue.length} · scrolling ${esc(short(u))}`);
+      await Promise.all(ads.map(scrollDown));
+      if(!halted()){const end=performance.now()+(+$('#hold').value||0)*1000;while(performance.now()<end&&!halted()){await gate();await wait(100)}}
+    }
+    if(!T||T.stop)break;
+    if(T.jump!=null){T.i=T.jump;T.jump=null}else T.i++;
+  }
+  if(T&&!T.stop)status(`Tour finished: visited <b>${T.queue.length}</b> page${T.queue.length===1?'':'s'}.`);
+  else status('Tour stopped.');
+  if(T){T.i=T.queue.length;drawPages()}
+  T=null;setBtns();
+});
+$('#pause').addEventListener('click',()=>{if(!T)return;T.paused=!T.paused;setBtns()});
+$('#skip').addEventListener('click',()=>{if(T){T.skip=true;T.paused=false;setBtns()}});
+$('#stop').addEventListener('click',()=>{if(T){T.stop=true;T.paused=false}});
+addEventListener('keydown',e=>{if(!T||e.target.matches('input,textarea'))return;if(e.code==='Space'){e.preventDefault();$('#pause').click()}if(e.key==='ArrowRight')$('#skip').click();if(e.key==='Escape')$('#stop').click()});
+}
+</script>
+</body>
+</html>
