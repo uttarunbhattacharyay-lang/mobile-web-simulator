@@ -84,6 +84,16 @@ button:disabled{opacity:.4;cursor:not-allowed}
 .pages button.cur{background:var(--acc);border-color:var(--acc);color:#fff}
 .mode{font-size:12px;color:var(--mute)}
 .mode.ok{color:#1a8f4c}.mode.warn{color:#c25400}
+.issues{max-width:1100px;margin:16px auto 0;padding:16px 18px;background:var(--panel);border:1px solid var(--line);border-radius:14px;box-sizing:border-box;width:calc(100% - 2*max(3vw,14px))}
+.issues[hidden]{display:none}
+.issues h2{font-size:15px;font-weight:600;margin:0 0 4px}
+.issues .sum{font-size:13px;color:var(--mute);margin:0 0 8px}
+.issues ol{list-style:none;margin:0;padding:0;display:grid;gap:4px;max-height:320px;overflow:auto}
+.issues li button{width:100%;min-height:36px;text-align:left;display:flex;gap:10px;align-items:center;padding:4px 10px;font-size:13px;white-space:normal;border-radius:8px}
+.issues .n{flex:none;min-width:22px;height:22px;border-radius:11px;display:grid;place-items:center;font-size:12px;font-weight:600;color:#fff;background:#d92d20}
+.issues .minor .n{background:#c25400}
+.issues .what{flex:1;min-width:0}
+.issues .where{color:var(--mute);font-size:12px;overflow-wrap:anywhere}
 details{font-size:13px;color:var(--mute)}
 details summary{cursor:pointer;color:var(--ink);min-height:32px;display:flex;align-items:center}
 details pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;white-space:pre-wrap;font-size:12px;color:var(--ink)}
@@ -119,6 +129,7 @@ details pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;
       <label>Max pages <input type="number" id="max" min="1" max="200" value="15"></label>
     </div>
     <div class="row" style="margin-top:6px">
+      <label title="After each page scrolls, look for parts that look broken on the phone and outline them"><input type="checkbox" id="chk" checked> Point out parts that look broken</label>
       <label title="Loads pages from another address through this simulator's server so they can be scrolled and their links followed"><input type="checkbox" id="prx" checked> Load other sites through the simulator proxy (enables scrolling)</label>
     </div>
     <details>
@@ -143,11 +154,18 @@ details pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;
     <div class="prog"><i id="bar"></i></div>
     <div class="row" style="margin-bottom:6px"><span class="mode" id="m-ip">iPhone: waiting</span><span class="mode" id="m-sg">Galaxy: waiting</span></div>
     <div class="pages" id="pages"></div>
+    <div class="row" style="margin-top:10px"><button type="button" id="chkNow" title="Check the pages currently in the phones">Check current page</button></div>
   </div>
 </section>
 
 <div class="bench" id="bench"></div>
 <button type="button" id="fsx" hidden title="Esc also exits. Space pauses and → skips the Auto tour.">Exit full screen</button>
+<section class="issues" id="issues" hidden aria-label="Parts that look broken">
+    <h2>Looks broken</h2>
+    <p class="sum" id="issSum"></p>
+    <ol id="issList"></ol>
+    <div class="row" style="margin:8px 0 0"><button type="button" class="cp" id="issCopy">Copy report</button><button type="button" class="cp" id="issClear">Clear</button></div>
+  </section>
 <p class="hint" id="hint">Showing a built-in test page. Enter a URL above to load your site into both phones.</p>
 
 <div class="notes">
@@ -360,6 +378,126 @@ function drawPages(){
 }
 $('#pages').addEventListener('click',e=>{const b=e.target.closest('[data-i]');if(!b||!T)return;T.jump=+b.dataset.i;T.skip=true;T.paused=false;setBtns()});
 
+/* ---------- Layout check: finds parts that look broken ---------- */
+let ISS=[]; // {dev,page,what,where,minor,el,frame}
+const SKIP_TAGS=/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|META|LINK|BR|HEAD|TITLE|svg|path|g|defs|use|symbol|clipPath|mask|linearGradient|radialGradient|stop|circle|rect|line|polyline|polygon|ellipse|text|tspan)$/;
+function describe(el){
+  let s=el.tagName.toLowerCase();
+  if(el.id)s+='#'+el.id;
+  else{const c=(typeof el.className==='string'?el.className:'').trim().split(/\s+/).filter(Boolean).slice(0,2);if(c.length)s+='.'+c.join('.')}
+  const t=(el.innerText||el.alt||el.getAttribute('aria-label')||'').replace(/\s+/g,' ').trim().slice(0,50);
+  return t?`${s} “${t}${t.length>=50?'…':''}”`:s;
+}
+function ownText(el){for(const n of el.childNodes)if(n.nodeType===3&&n.textContent.trim())return true;return false}
+
+function checkFrame(f,d,page){
+  let doc,win;try{doc=f.contentDocument;win=f.contentWindow;if(!doc||!doc.body)return null}catch(e){return null}
+  const old=doc.getElementById('msim-marks');if(old)old.remove();
+  const W=doc.documentElement.clientWidth,found=[],flagged=new Set();
+  const add=(el,what,minor)=>{if(found.length<60)found.push({dev:d.id,page,what,where:el?describe(el):'',minor:!!minor,el,frame:f})};
+  const clipCache=new Map();
+  const clipped=el=>{ // inside a box that hides sideways overflow (carousels, sliders)
+    const out=[];let p=el.parentElement,res=false;
+    while(p&&p!==doc.body&&p!==doc.documentElement){
+      if(clipCache.has(p)){res=clipCache.get(p);break}
+      out.push(p);const cs=win.getComputedStyle(p);
+      if(cs.overflowX!=='visible'||cs.contain.includes('paint')){res=true;break}
+      p=p.parentElement;
+    }
+    out.forEach(x=>clipCache.set(x,res));return res;
+  };
+  const sw=doc.scrollingElement.scrollWidth;
+  if(sw>W+2)add(null,`Page scrolls sideways: content is ${sw-W}px wider than the screen`);
+  const all=doc.body.querySelectorAll('*');let tiny=0,tinyEl=null;
+  for(let i=0;i<all.length&&i<6000;i++){
+    const el=all[i];if(SKIP_TAGS.test(el.tagName))continue;
+    const r=el.getBoundingClientRect();if(r.width<1||r.height<1)continue;
+    const cs=win.getComputedStyle(el);if(cs.visibility==='hidden'||+cs.opacity===0)continue;
+    let a=el.parentElement,under=false;while(a){if(flagged.has(a)){under=true;break}a=a.parentElement}
+    // 1. Sticks out past the screen edge (partly on screen, partly off)
+    if(!under&&((r.right>W+2&&r.left<W-2)||(r.left<-2&&r.right>2))&&!clipped(el)){
+      const by=Math.round(r.right>W+2?r.right-W:-r.left);
+      add(el,`Sticks out ${by}px past the ${r.right>W+2?'right':'left'} edge of the screen`);flagged.add(el);continue;
+    }
+    if(el.tagName==='IMG'){
+      // 2. Broken image
+      if(el.complete&&el.naturalWidth===0&&(el.currentSrc||el.getAttribute('src'))){add(el,'Image failed to load');flagged.add(el);continue}
+      // 3. Stretched or squashed image
+      if(el.complete&&el.naturalWidth>0&&r.width>24&&r.height>24&&cs.objectFit==='fill'&&!/\.svg(\?|$)/i.test(el.currentSrc||el.src)){
+        const k=(r.width/r.height)/(el.naturalWidth/el.naturalHeight);
+        if(k>1.15||k<0.87){add(el,`Image looks ${k>1?'stretched sideways':'squashed'} (${Math.round(Math.abs(k-1)*100)}% off its real shape)`);flagged.add(el)}
+      }
+      continue;
+    }
+    if(!ownText(el))continue;
+    // 4. Text cut off by its box
+    const hidesX=cs.overflowX!=='visible',hidesY=cs.overflowY!=='visible';
+    if((hidesX||hidesY)&&cs.textOverflow!=='ellipsis'&&(cs.webkitLineClamp==='none'||!cs.webkitLineClamp)&&el.clientHeight>4){
+      const cutX=hidesX&&el.scrollWidth>el.clientWidth+2,cutY=hidesY&&el.scrollHeight>el.clientHeight+4&&cs.overflowY!=='auto'&&cs.overflowY!=='scroll';
+      if(cutX||cutY){add(el,'Text is cut off by its box');flagged.add(el);continue}
+    }
+    // 5. Text too small to read on a phone
+    if(parseFloat(cs.fontSize)<11){tiny++;if(!tinyEl)tinyEl=el}
+  }
+  if(tiny)add(tinyEl,`${tiny} bit${tiny>1?'s':''} of text smaller than 11px`,true);
+  return found;
+}
+function markFrame(doc,list){
+  const W=doc.documentElement.clientWidth,H=doc.scrollingElement.scrollHeight;
+  const box=doc.createElement('div');box.id='msim-marks';
+  box.style.cssText=`position:absolute;left:0;top:0;width:${W}px;height:${H}px;overflow:hidden;pointer-events:none;z-index:2147483647`;
+  const sx=doc.scrollingElement.scrollLeft,sy=doc.scrollingElement.scrollTop;
+  list.forEach(it=>{
+    if(!it.el)return;const r=it.el.getBoundingClientRect(),c=it.minor?'#c25400':'#d92d20';
+    const L=Math.max(0,r.left+sx),T=Math.max(0,r.top+sy),Wd=Math.max(8,Math.min(W-L,r.right+sx-L)),Hd=Math.max(8,r.height);
+    const m=doc.createElement('div');
+    m.style.cssText=`position:absolute;left:${L}px;top:${T}px;width:${Wd}px;height:${Hd}px;box-sizing:border-box;outline:2px dashed ${c};outline-offset:-2px;background:${c}14`;
+    const n=doc.createElement('span');n.textContent=ISS.indexOf(it)+1;
+    n.style.cssText=`position:absolute;left:-2px;top:${T>=18?-18:0}px;font:700 11px/18px system-ui,sans-serif;min-width:18px;padding:0 4px;box-sizing:border-box;text-align:center;color:#fff;background:${c};border-radius:6px 6px ${T>=18?'6px 0':'6px 0'}`;
+    m.appendChild(n);box.appendChild(m);
+  });
+  doc.body.appendChild(box);
+}
+function drawIssues(){
+  const box=$('#issues');box.hidden=!ISS.length&&!box.dataset.ran;
+  const pages=new Set(ISS.map(i=>i.page)).size;
+  $('#issSum').textContent=ISS.length?`${ISS.length} possible problem${ISS.length>1?'s':''} on ${pages} page${pages>1?'s':''}. Click one to jump to it on the phone. These are hints to check by eye, not certain bugs.`:'Nothing looked broken on the pages checked.';
+  $('#issList').innerHTML=ISS.map((it,i)=>`<li class="${it.minor?'minor':''}"><button type="button" data-iss="${i}"><span class="n">${i+1}</span><span class="what">${esc(it.what)}<br><span class="where">${it.dev==='ip'?'iPhone':'Galaxy'} · ${esc(short(it.page))}${it.where?' · '+esc(it.where):''}</span></span></button></li>`).join('');
+
+}
+function recordCheck(f,d,page){
+  const list=checkFrame(f,d,page);if(!list)return false;
+  // a re-check of the same page on the same phone replaces the earlier results
+  ISS=ISS.filter(i=>!(i.dev===d.id&&i.page===page)).concat(list);
+  try{markFrame(f.contentDocument,list)}catch(e){}
+  $('#issues').dataset.ran='1';drawIssues();return true;
+}
+$('#issList').addEventListener('click',e=>{
+  const b=e.target.closest('[data-iss]');if(!b)return;const it=ISS[+b.dataset.iss];
+  if(!it.el||!it.el.isConnected){status(it.el?`That one is on ${esc(short(it.page))}. Open that page in the phones (click it in the page list) to see it.`:'That one is about the whole page.');return}
+  if(T&&!T.paused){T.paused=true;setBtns()}
+  try{const doc=it.el.ownerDocument,r=it.el.getBoundingClientRect(),se=doc.scrollingElement;se.scrollTop+=r.top-(doc.documentElement.clientHeight/2-Math.min(r.height,200)/2)}catch(e){}
+  $('#d-'+it.dev).scrollIntoView({block:'nearest',behavior:'smooth'});
+  try{it.el.animate([{outline:'4px solid #d92d20'},{outline:'4px solid transparent'}],{duration:500,iterations:3})}catch(e){}
+});
+$('#issClear').addEventListener('click',()=>{ISS=[];delete $('#issues').dataset.ran;DEV.forEach(d=>{try{const m=$('#if-'+d.id).contentDocument.getElementById('msim-marks');if(m)m.remove()}catch(e){}});drawIssues()});
+$('#issCopy').addEventListener('click',e=>{const b=e.currentTarget;const txt=ISS.map((it,i)=>`${i+1}. [${it.dev==='ip'?'iPhone 18 Pro':'Galaxy S26+'}] ${it.page}\n   ${it.what}${it.where?'\n   '+it.where:''}`).join('\n');navigator.clipboard.writeText(txt||'No problems found.').then(()=>{b.textContent='Copied';setTimeout(()=>b.textContent='Copy report',1400)}).catch(()=>b.textContent='Copy failed')});
+$('#chkNow').addEventListener('click',async()=>{
+  const page=T?T.queue[T.i]:url;if(!page&&!url){status('Load a page first.');}
+  const frames=DEV.map(d=>$('#if-'+d.id));let ok=0;
+  frames.forEach((f,k)=>{if(recordCheck(f,DEV[k],page||'demo page'))ok++});
+  if(ok){status(`Checked the current page on ${ok===2?'both phones':'one phone'}.`);return}
+  // Can't look inside: try loading it through the proxy, then check
+  let origin;try{origin=new URL(url).origin}catch(e){}
+  if(origin&&origin!==location.origin&&await hasProxy()){
+    status('Loading the page through the proxy so it can be checked…');
+    await Promise.all(frames.map((f,k)=>loadFrame(f,viaProxy(url,DEV[k]))));await wait(900);
+    frames.forEach((f,k)=>{if(recordCheck(f,DEV[k],url))ok++});
+    if(ok){status(`Checked ${esc(short(url))} on both phones.`);return}
+  }
+  status('Can’t look inside this page from here. Use the deployed simulator (proxy) or the helper snippet.');
+});
+
 function setBtns(){
   const on=!!T;
   $('#start').disabled=on;$('#pause').disabled=!on;$('#skip').disabled=!on;$('#stop').disabled=!on;
@@ -381,6 +519,7 @@ $('#start').addEventListener('click',async()=>{
     status('Checking the simulator proxy…');
     proxy=await hasProxy();
   }
+  if($('#chk').checked){ISS=[];delete $('#issues').dataset.ran;drawIssues()}
   T={origin,proxy,queue:[],seen:new Set(),i:0,max:Math.max(1,+$('#max').value||15),paused:false,stop:false,skip:false,jump:null};
   const seed=lines.length?lines:[start];
   for(const l of seed){let x;try{x=new URL(norm(l.startsWith('/')?origin+l:l),origin)}catch(e){continue}const k=keyOf(x.href);if(!T.seen.has(k)){T.seen.add(k);T.queue.push(x.href)}}
@@ -400,12 +539,13 @@ $('#start').addEventListener('click',async()=>{
     if(!T.skip){
       status(`Page <b>${T.i+1}</b> of ${T.queue.length} · scrolling ${esc(short(u))}`);
       await Promise.all(ads.map(scrollDown));
+      if($('#chk').checked&&!T.stop)frames.forEach((f,k)=>{if(ads[k].mode==='direct')recordCheck(f,DEV[k],u)});
       if(!halted()){const end=performance.now()+(+$('#hold').value||0)*1000;while(performance.now()<end&&!halted()){await gate();await wait(100)}}
     }
     if(!T||T.stop)break;
     if(T.jump!=null){T.i=T.jump;T.jump=null}else T.i++;
   }
-  if(T&&!T.stop)status(`Tour finished: visited <b>${T.queue.length}</b> page${T.queue.length===1?'':'s'}.`+(T.queue.length===1&&!T.proxy&&T.origin!==location.origin?' Other pages can\'t be found on a site at another address without the proxy (available on the deployed simulator) or the helper snippet.':''));
+  if(T&&!T.stop)status(`Tour finished: visited <b>${T.queue.length}</b> page${T.queue.length===1?'':'s'}.`+($('#chk').checked&&$('#issues').dataset.ran?` Found <b>${ISS.length}</b> possible problem${ISS.length===1?'':'s'} (list below).`:'')+(T.queue.length===1&&!T.proxy&&T.origin!==location.origin?' Other pages can\'t be found on a site at another address without the proxy (available on the deployed simulator) or the helper snippet.':''));
   else status('Tour stopped.');
   if(T){T.i=T.queue.length;drawPages()}
   T=null;setBtns();
