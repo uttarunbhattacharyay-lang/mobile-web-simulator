@@ -111,6 +111,9 @@ details pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;
       <label><input type="checkbox" id="disc" checked> Find more pages from links</label>
       <label>Max pages <input type="number" id="max" min="1" max="200" value="15"></label>
     </div>
+    <div class="row" style="margin-top:6px">
+      <label title="Loads pages from another address through this simulator's server so they can be scrolled and their links followed"><input type="checkbox" id="prx" checked> Load other sites through the simulator proxy (enables scrolling)</label>
+    </div>
     <details>
       <summary>Scrolling a site on a different address? Add this helper (dev only)</summary>
       <p>Browsers block scrolling another origin's page. If the site isn't served from the same place as this file, paste this snippet just before &lt;/body&gt; in your site while developing. It only answers messages from this simulator, so remove it before shipping.</p>
@@ -157,7 +160,8 @@ details pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;
     <ul>
       <li><b>Easiest:</b> copy this file into your project's public folder and open it from your dev server (e.g. localhost:3000/mobile-simulator.html). Same origin means full scrolling and link discovery, with no setup.</li>
       <li><b>Different address:</b> add the helper snippet from the Auto tour panel to your site while developing.</li>
-      <li><b>Any other site:</b> pages still open one by one and hold for a few seconds, but browsers don't allow scrolling them from outside.</li>
+      <li><b>Any other site (deployed simulator):</b> leave "Load other sites through the simulator proxy" on. Pages are fetched through this site's server, so they scroll and their links are followed. Sites that block cloud traffic or need a login show an error page instead.</li>
+      <li><b>Without the proxy:</b> pages still open one by one and hold for a few seconds, but browsers don't allow scrolling them from outside.</li>
     </ul>
   </div>
   <div class="card" id="dt"></div>
@@ -267,8 +271,17 @@ async function adapter(f){
   if(r)return{mode:'helper',first:r,state:async()=>await ask(f,{msim:'get'})||r,scrollTo:async y=>await ask(f,{msim:'scrollTo',y})};
   return{mode:'none'};
 }
-const MODE_TXT={direct:['Scrolling: direct','ok'],helper:['Scrolling: via helper','ok'],none:['No scroll access: showing page only','warn']};
+const MODE_TXT={direct:['Scrolling: direct','ok'],proxy:['Scrolling: via proxy','ok'],helper:['Scrolling: via helper','ok'],none:['No scroll access: showing page only','warn']};
 function showMode(id,mode){const el=$('#m-'+id),n=id==='ip'?'iPhone':'Galaxy',[t,c]=MODE_TXT[mode];el.textContent=n+': '+t;el.className='mode '+c}
+
+// Proxy (api/proxy.js on Vercel): serves other sites from this origin so they can be scrolled
+let proxyOK=null;
+async function hasProxy(){
+  if(proxyOK!==null)return proxyOK;
+  try{const c=new AbortController();setTimeout(()=>c.abort(),4000);const r=await fetch('api/proxy?ping=1',{cache:'no-store',signal:c.signal});proxyOK=r.ok&&(await r.json()).ok===true}catch(e){proxyOK=false}
+  return proxyOK;
+}
+const viaProxy=(u,d)=>'api/proxy?url='+encodeURIComponent(u)+'&ua='+encodeURIComponent(d.ua);
 
 function loadFrame(f,u){return new Promise(res=>{let done=false;const fin=()=>{if(done)return;done=true;f.removeEventListener('load',fin);res()};f.addEventListener('load',fin);f.removeAttribute('srcdoc');f.src=u;setTimeout(fin,15000)})}
 
@@ -326,7 +339,12 @@ $('#start').addEventListener('click',async()=>{
   if(!start){status('Enter a start URL in the bar above first.');$('#u').focus();return}
   $('#u').value=start;
   let origin;try{origin=new URL(start).origin}catch(e){status('That start URL doesn’t look valid.');return}
-  T={origin,queue:[],seen:new Set(),i:0,max:Math.max(1,+$('#max').value||15),paused:false,stop:false,skip:false,jump:null};
+  let proxy=false;
+  if($('#prx').checked&&origin!==location.origin){
+    status('Checking the simulator proxy…');
+    proxy=await hasProxy();
+  }
+  T={origin,proxy,queue:[],seen:new Set(),i:0,max:Math.max(1,+$('#max').value||15),paused:false,stop:false,skip:false,jump:null};
   const seed=lines.length?lines:[start];
   for(const l of seed){let x;try{x=new URL(norm(l.startsWith('/')?origin+l:l),origin)}catch(e){continue}const k=keyOf(x.href);if(!T.seen.has(k)){T.seen.add(k);T.queue.push(x.href)}}
   setBtns();
@@ -335,11 +353,11 @@ $('#start').addEventListener('click',async()=>{
     url=u;document.querySelectorAll('[data-addr]').forEach(a=>a.textContent=u.replace(/^https?:\/\//,''));
     status(`Page <b>${T.i+1}</b> of ${T.queue.length}${$('#disc').checked&&T.queue.length<T.max?'+':''} · loading ${esc(short(u))}`);
     const frames=DEV.map(d=>$('#if-'+d.id));
-    await Promise.all(frames.map(f=>loadFrame(f,u)));
+    await Promise.all(frames.map((f,k)=>loadFrame(f,T.proxy?viaProxy(u,DEV[k]):u)));
     if(!T||T.stop)break;
     await wait(700);
     const ads=await Promise.all(frames.map(adapter));
-    ads.forEach((a,k)=>showMode(DEV[k].id,a.mode));
+    ads.forEach((a,k)=>showMode(DEV[k].id,T.proxy&&a.mode!=='none'?'proxy':a.mode));
     for(const a of ads){if(a.mode==='direct'){addLinks((await a.state()).links);break}if(a.mode==='helper'){addLinks(a.first.links);break}}
     drawPages();
     if(!T.skip){
@@ -350,7 +368,7 @@ $('#start').addEventListener('click',async()=>{
     if(!T||T.stop)break;
     if(T.jump!=null){T.i=T.jump;T.jump=null}else T.i++;
   }
-  if(T&&!T.stop)status(`Tour finished: visited <b>${T.queue.length}</b> page${T.queue.length===1?'':'s'}.`);
+  if(T&&!T.stop)status(`Tour finished: visited <b>${T.queue.length}</b> page${T.queue.length===1?'':'s'}.`+(T.queue.length===1&&!T.proxy&&T.origin!==location.origin?' Other pages can\'t be found on a site at another address without the proxy (available on the deployed simulator) or the helper snippet.':''));
   else status('Tour stopped.');
   if(T){T.i=T.queue.length;drawPages()}
   T=null;setBtns();

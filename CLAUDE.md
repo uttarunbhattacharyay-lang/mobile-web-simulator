@@ -8,6 +8,7 @@ Live: https://mobile-web-simulator.vercel.app (Vercel project `mobile-web-simula
 - `index.html` is the whole app: CSS, markup and JS in one file. No build step, no dependencies (Geist font from Google Fonts).
 - Device specs live in the `DEV` array near the top of the script (CSS viewport, DPR, bezel/radius, browser UI insets, UA strings).
 - Auto tour: `adapter()` picks a scroll mode per iframe: `direct` (same origin), `helper` (postMessage snippet in `SNIP`), or `none`.
+- `api/proxy.js` (Vercel Edge function, the only non-static file): fetches another site's HTML, injects `<base href>` + the helper, and serves it from the simulator's origin so the tour can scroll and discover links. Refuses top-level and cross-site requests and private hosts. Not available under `python3 -m http.server`; the tour then falls back to the old behaviour.
 
 ## Deploying
 - Pushing to `main` deploys to production on Vercel automatically. Other branches get preview URLs.
