@@ -36,6 +36,12 @@ input[type=range]{accent-color:var(--acc);width:110px}
 .read span{font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
 .read em{font-style:normal;color:var(--acc)}
 .slot{position:relative}
+.fsone{min-height:30px;padding:0 10px;font-size:12px;border-radius:16px;margin-top:6px}
+body.fs{overflow:hidden}
+body.fs .bench{position:fixed;inset:0;z-index:20;margin:0;background:var(--bg);flex-wrap:nowrap;align-items:center;align-content:center;padding:16px;overflow:hidden}
+body.fs .fsone{display:none}
+body[data-fs=ip] #d-sg,body[data-fs=sg] #d-ip{display:none}
+#fsx{position:fixed;top:12px;right:12px;z-index:21;box-shadow:0 2px 10px rgba(0,0,0,.25)}
 .frame{position:absolute;top:0;left:0;transform-origin:0 0;transition:transform .25s ease}
 @media (prefers-reduced-motion:reduce){.frame{transition:none}}
 .body{position:relative;box-shadow:0 1px 0 rgba(255,255,255,.25) inset,0 30px 60px -20px rgba(0,0,0,.45),0 0 0 1px rgba(0,0,0,.35)}
@@ -99,6 +105,7 @@ details pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;
     <label for="z">Scale</label>
     <input type="range" id="z" min="40" max="100" value="100">
     <button type="button" id="fit" aria-pressed="true">Fit</button>
+    <button type="button" id="fs" title="Show both phones as large as your screen allows">Full screen</button>
   </div>
   <button type="button" id="tourBtn" aria-pressed="true" aria-controls="tour">Auto tour</button>
 </div>
@@ -140,6 +147,7 @@ details pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;
 </section>
 
 <div class="bench" id="bench"></div>
+<button type="button" id="fsx" hidden title="Esc also exits. Space pauses and → skips the Auto tour.">Exit full screen</button>
 <p class="hint" id="hint">Showing a built-in test page. Enter a URL above to load your site into both phones.</p>
 
 <div class="notes">
@@ -183,7 +191,7 @@ let land=false,chrome=true,fit=true,url='';
 try{url=localStorage.getItem('msim-url')||''}catch(e){}
 $('#u').value=url;
 
-bench.innerHTML=DEV.map(d=>`<div class="dev"><div class="read"><b>${d.name}</b><span id="r-${d.id}"></span></div><div class="slot" id="s-${d.id}"><div class="frame" id="fr-${d.id}"></div></div></div>`).join('');
+bench.innerHTML=DEV.map(d=>`<div class="dev" id="d-${d.id}"><div class="read"><b>${d.name}</b><span id="r-${d.id}"></span><br><button type="button" class="fsone" data-fs="${d.id}">Full screen</button></div><div class="slot" id="s-${d.id}"><div class="frame" id="fr-${d.id}"></div></div></div>`).join('');
 
 function build(d){
   const W=land?d.h:d.w,H=land?d.w:d.h,b=d.bez,OW=W+b*2,OH=H+b*2;
@@ -216,7 +224,17 @@ function build(d){
   $('#r-'+d.id).innerHTML=`${d.os} · viewport <em>${W} × ${H}</em>${showUI?` · visible ≈ ${W} × ${vh}`:''} · DPR ${d.dpr}`;
   d._ow=OW;d._oh=OH;
 }
+let full=null; // null, 'all', or a device id while in full screen
 function scale(){
+  if(full){
+    const devs=full==='all'?DEV:DEV.filter(d=>d.id===full),cs=getComputedStyle(bench);
+    const readH=$('#d-'+devs[0].id+' .read').offsetHeight+12,gap=parseFloat(cs.columnGap)||0;
+    const hS=(innerHeight-32-readH)/Math.max(...devs.map(d=>d._oh));
+    const wS=(innerWidth-32-gap*(devs.length-1))/devs.reduce((a,d)=>a+d._ow,0);
+    const s=Math.max(.2,Math.min(3,hS,wS));
+    DEV.forEach(d=>{const fr=$('#fr-'+d.id),sl=$('#s-'+d.id);fr.style.transform=`scale(${s})`;sl.style.width=d._ow*s+'px';sl.style.height=d._oh*s+'px'});
+    return;
+  }
   const tp=$('#tour');
   const avail=window.innerHeight-$('.bar').offsetHeight-(tp&&!tp.hidden?tp.offsetHeight:0)-110;
   const s=fit?Math.min(1,Math.max(.35,avail/Math.max(...DEV.map(d=>d._oh)))):$('#z').value/100;
@@ -233,6 +251,25 @@ $('#chr').addEventListener('click',e=>{chrome=!chrome;e.currentTarget.setAttribu
 $('#fit').addEventListener('click',e=>{fit=!fit;e.currentTarget.setAttribute('aria-pressed',fit);scale()});
 $('#z').addEventListener('input',()=>{fit=false;$('#fit').setAttribute('aria-pressed','false');scale()});
 const ro=new ResizeObserver(()=>{if(fit)scale()});ro.observe(document.body);
+addEventListener('resize',()=>{if(full)scale()});
+
+// Full screen: both phones (bar button) or one phone (button under its name)
+function enterFull(which){
+  full=which;document.body.classList.add('fs');document.body.dataset.fs=which;$('#fsx').hidden=false;
+  try{const p=document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen();if(p&&p.catch)p.catch(()=>{})}catch(e){}
+  scale();
+}
+function exitFull(){
+  if(!full)return;
+  full=null;document.body.classList.remove('fs');delete document.body.dataset.fs;$('#fsx').hidden=true;
+  if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+  scale();
+}
+$('#fs').addEventListener('click',()=>enterFull('all'));
+bench.addEventListener('click',e=>{const b=e.target.closest('[data-fs]');if(b)enterFull(b.dataset.fs)});
+$('#fsx').addEventListener('click',exitFull);
+document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&full)exitFull();else if(full)scale()});
+addEventListener('keydown',e=>{if(full&&e.key==='Escape'){e.stopImmediatePropagation();exitFull()}},true);
 
 // DevTools custom device card
 $('#dt').innerHTML=`<h2>Add these to Chrome DevTools</h2><p>For real DPR and user-agent emulation: DevTools → Settings → Devices → Add custom device.</p>`+
